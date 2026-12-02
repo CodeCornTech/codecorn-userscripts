@@ -1,0 +1,68 @@
+#!/usr/bin/env cc-md
+
+L'analisi degli URL forniti evidenzia un volume di dati che rende inefficiente la categorizzazione manuale. Una percentuale significativa dei link appartiene al dominio `music.youtube.com` o include query string come `list=RD` o `list=AMVM`, indicando un'alta densità di contenuti musicali, radio autogenerate e mix.
+
+Per suddividere e strutturare questa cartella di preferiti, l'approccio ottimale richiede l'automazione tramite estrazione dei metadati (categoria, canale, titolo) e il successivo raggruppamento logico.
+
+Di seguito la procedura per processare la lista in ambiente CLI (Zsh/Bash).
+
+### 1. Estrazione Metadati in Parallelo
+
+Utilizzando `yt-dlp`, è possibile interrogare i server di YouTube per recuperare la tassonomia di ciascun URL. Per evitare colli di bottiglia, l'elaborazione va parallelizzata tramite `xargs`.
+
+Salvare l'elenco degli URL in un file denominato `urls.txt` ed eseguire la seguente pipeline:
+
+```bash
+# Esecuzione con 10 processi paralleli. Vengono ignorati gli errori (es. video rimossi).
+cat urls.txt | xargs -n 1 -P 10 -I {} yt-dlp --ignore-errors --no-playlist --print "%(categories)s|%(uploader)s|%(title)s|%(webpage_url)s" "{}" >> raw_metadata.txt
+
+```
+
+### 2. Generazione dell'Alberatura delle Sottocartelle
+
+Una volta completato il pooling dei metadati nel file `raw_metadata.txt`, uno script Python può parsare i risultati e allocare fisicamente i link all'interno di una struttura di directory basata sulle categorie di YouTube, popolando dei file Markdown con i riferimenti.
+
+```python
+import os
+
+input_file = "raw_metadata.txt"
+base_dir = "youtube_bookmarks_categorized"
+
+os.makedirs(base_dir, exist_ok=True)
+
+with open(input_file, 'r') as f:
+    for line in f:
+        try:
+            # Estrazione dei campi separati dal pipe
+            parts = line.strip().split('|', 3)
+            if len(parts) != 4:
+                continue
+                
+            category, uploader, title, url = parts
+            
+            # Pulizia e normalizzazione stringa categoria
+            category = category.strip("[]'\" ")
+            if not category or category.lower() == "na":
+                category = "Uncategorized"
+            
+            # Creazione directory di categoria (sottocartella)
+            cat_dir = os.path.join(base_dir, category.replace(" ", "_"))
+            os.makedirs(cat_dir, exist_ok=True)
+            
+            # Append del link nel file della rispettiva sottocartella
+            out_file = os.path.join(cat_dir, "bookmarks.md")
+            with open(out_file, 'a', encoding='utf-8') as out:
+                out.write(f"- [{title}]({url}) - Canale: `{uploader}`\n")
+                
+        except Exception as e:
+            pass
+
+print(f"Suddivisione completata in: ./{base_dir}/")
+
+```
+
+### 3. Alternative di Raggruppamento
+
+Se l'obiettivo è la reimportazione diretta all'interno del browser (Chrome/Firefox/Edge) piuttosto che la documentazione testuale, lo script Python dovrà essere convertito per generare un file HTML conforme allo standard **Netscape Bookmark Format**.
+
+Questo richiede l'inserimento delle categorie all'interno di tag `<DT><H3>Nome Sottocartella</H3>` seguiti da tag `<DL><p>` contenenti i tag `<DT><A HREF="url">Titolo</A>` estratti da `yt-dlp`. Questo metodo ristabilisce l'alberatura delle sottocartelle in modo nativo nel gestore preferiti del browser, allineando automaticamente le risorse musicali, i tutorial e le playlist nelle rispettive directory genitore.

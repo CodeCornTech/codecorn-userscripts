@@ -1,27 +1,26 @@
 // ==UserScript==
-// @name         YT Music Autoclicker API (Hybrid Core Edition)
+// @name         YT & YT Music Autoclicker API (Universal Stealth Edition)
 // @namespace    https://github.com/fgirolami29
-// @version      3.2.1
-// @description  Bypass proattivo via API core, sinkhole telemetrico e fallback reattivo a due stadi (Spacebar emulata + Notifica OS Focus). Zero errori TS.
+// @version      4.0.0
+// @description  Previene il popup AFK tramite reset API core e disabilita la telemetria/logging su YouTube e YT Music.
 // @author       Tu & Gemini
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACsAAAAgCAYAAACLmoEDAAABo0lEQVR4AdSXAZKDIBAEiR878zL1Zbmf5aY3txaWpqKyWCS1I4jotiMi6VLh75lSv1eFqdIKNks8qv7I9FR9JQE89mrr/KzNc5HXpOsuYgGrE0cd9eSD6n0mVauG5yKvCR7kWWdYNSoSnfxYCyU8g8C4kdcw0A6OtgD3jgHoF6x62I7KVsNe4k6umsWtUmZcA2P2W2DnYZDdQLPVHmd/AvB+A67x8RLAfuy0o8N0S0mRplTxFwVriKJlCqwGDGzoCwawpIh3GVhzJXoj2lFSxEFXg/WbF60PjeLhUR0WaICR6kXAl8AK0oMpDvn+ofISWD7pki89T7/Q1WEFyZgF9DSk218NFkhJEbdGBvb0GPI7zkvRsZzDyfBlJ7B5rtP1DBLQ4ke+BRIFi4vVIB08CvaQk578aAls0UR9NGFJf2BLzr/y3KnTZzB0NqhJ7842PxRk6miwVORIyw6bmQYr0CTgu0prVNlKYOBdbHyyl/9uaZQUCWhEZ3QFPHlc5AYS0Wb5Z2dt738jWlb5iM7opraV1J2ncVhb11IbeVzkniGVx+IPAAD///H503IAAAAGSURBVAMApvWIs8xfbPkAAAAASUVORK5CYII=
-// @include      *://music.youtube.com/**
+// @match        *://*.youtube.com/*
+// @match        *://youtube.com/*
 // @grant        unsafeWindow
 // @run-at       document-idle
+// ==/UserScript==
 
 /* eslint-env browser, greasemonkey */
 /* global globalThis */
 
-const VERSION = '3.2.0';
-const ICON_BASE64 =
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACsAAAAgCAYAAACLmoEDAAABo0lEQVR4AdSXAZKDIBAEiR878zL1Zbmf5aY3txaWpqKyWCS1I4jotiMi6VLh75lSv1eFqdIKNks8qv7I9FR9JQE89mrr/KzNc5HXpOsuYgGrE0cd9eSD6n0mVauG5yKvCR7kWWdYNSoSnfxYCyU8g8C4kdcw0A6OtgD3jgHoF6x62I7KVsNe4k6umsWtUmZcA2P2W2DnYZDdQLPVHmd/AvB+A67x8RLAfuy0o8N0S0mRplTxFwVriKJlCqwGDGzoCwawpIh3GVhzJXoj2lFSxEFXg/WbF60PjeLhUR0WaICR6kXAl8AK0oMpDvn+ofISWD7pki89T7/Q1WEFyZgF9DSk218NFkhJEbdGBvb0GPI7zkvRsZzDyfBlJ7B5rtP1DBLQ4ke+BRIFi4vVIB08CvaQk578aAls0UR9NGFJf2BLzr/y3KnTZzB0NqhJ7842PxRk6miwVORIyw6bmQYr0CTgu0prVNlKYOBdbHyyl/9uaZQUCWhEZ3QFPHlc5AYS0Wb5Z2dt738jWlb5iM7opraV1J2ncVhb11IbeVzkniGVx+IPAAD///H503IAAAAGSURBVAMApvWIs8xfbPkAAAAASUVORK5CYII=';
+const VERSION = '4.0.0';
 
 /**
  * @typedef {Object} YTBYP_Config
  * @property {number} pingIntervalMs - Intervallo di reset del timer AFK (default: 5 min).
  * @property {boolean} blockTelemetry - Flag per abilitare/disabilitare il sinkhole network.
  * @property {boolean} debugMode - Flag per abilitare/disabilitare l'output verboso.
- * @property {number} fallbackTimeoutMs - Timeout prima di innescare la notifica OS di emergenza (ms).
  */
 
 /** @type {YTBYP_Config} */
@@ -29,7 +28,6 @@ const CONFIG = {
     pingIntervalMs: 5 * 60 * 1000,
     blockTelemetry: true,
     debugMode: true,
-    fallbackTimeoutMs: 2000,
 };
 
 (function (window, globalThis) {
@@ -39,13 +37,9 @@ const CONFIG = {
     const _global = globalThis;
     const targetWindow = typeof _global.unsafeWindow !== 'undefined' ? _global.unsafeWindow : window;
 
-    /**
-     * Dispatcher standardizzato per output di log diagnostici.
-     * @param {string} message
-     */
     const debug = (message) => {
         if (!CONFIG.debugMode) return;
-        const prefix = '[YT Music Bypass] ';
+        const prefix = '[YT Universal Bypass] ';
         if (typeof targetWindow.cccg?.ccLog === 'function') {
             targetWindow.cccg.ccLog(prefix + message);
         } else {
@@ -54,15 +48,22 @@ const CONFIG = {
     };
 
     /**
-     * API Pubblica esportata nel window per debug e controllo runtime.
+     * Identifica e restituisce l'istanza core del player indipendentemente dalla piattaforma.
+     * YT Music usa <ytmusic-player>.getPlayer()
+     * YT Classico usa document.getElementById('movie_player')
      */
-    const API = {
-        config: CONFIG,
-        interval: undefined,
-        modalObserver: undefined,
-        start: () => {},
-        stop: () => {},
-        forcePing: () => {},
+    const getCorePlayer = () => {
+        // Check YT Music
+        const ytMusicEl = document.querySelector('ytmusic-player');
+        if (ytMusicEl && typeof ytMusicEl.getPlayer === 'function') {
+            return ytMusicEl.getPlayer();
+        }
+        // Check YT Classico
+        const ytClassicEl = document.getElementById('movie_player');
+        if (ytClassicEl) {
+            return ytClassicEl;
+        }
+        return null;
     };
 
     /**
@@ -75,11 +76,7 @@ const CONFIG = {
         // 1. Intercettazione Fetch API
         const originalFetch = window.fetch;
         window.fetch = async function (...args) {
-            const input = args[0];
-
-            // Type narrowing: estrazione sicura dell'URL gestendo string, URL e Request
-            const url = typeof input === 'string' ? input : input instanceof URL ? input.href : /** @type {Request} */ (input).url || '';
-
+            const url = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
             const blockList = ['/youtubei/v1/log_event', '/api/stats/qoe', '/api/stats/playback', 'ptracking', 'play_tracking'];
 
             if (blockList.some((endpoint) => url.includes(endpoint))) {
@@ -89,36 +86,19 @@ const CONFIG = {
             return originalFetch.apply(this, args);
         };
 
-        // 2. Intercettazione XHR (Trasporto Legacy)
+        // 2. Intercettazione XHR
         const originalXhrOpen = XMLHttpRequest.prototype.open;
-
-        /**
-         * @this {XMLHttpRequest}
-         * @param {string} method
-         * @param {string | URL} url
-         * @param {...any} rest
-         */
         XMLHttpRequest.prototype.open = function (method, url, ...rest) {
             const blockList = ['/log_event', '/stats/', 'ptracking'];
 
-            // Type narrowing: normalizzazione dell'input URL per le comparazioni
-            const urlString = typeof url === 'string' ? url : url.href;
-
-            if (blockList.some((endpoint) => urlString.includes(endpoint))) {
-                debug(`[Sinkhole] XHR droppata: ${urlString.split('?')[0]}`);
-
+            if (typeof url === 'string' && blockList.some((endpoint) => url.includes(endpoint))) {
+                debug(`[Sinkhole] XHR droppata: ${url.split('?')[0]}`);
                 this.send = function () {
                     Object.defineProperty(this, 'readyState', { value: 4 });
                     Object.defineProperty(this, 'status', { value: 200 });
                     Object.defineProperty(this, 'responseText', { value: '{}' });
-
-                    // Trigger degli eventi fornendo le istanze Event richieste dalle definizioni TS
-                    if (typeof this.onreadystatechange === 'function') {
-                        this.onreadystatechange(new Event('readystatechange'));
-                    }
-                    if (typeof this.onload === 'function') {
-                        this.onload(new ProgressEvent('load'));
-                    }
+                    if (typeof this.onreadystatechange === 'function') this.onreadystatechange();
+                    if (typeof this.onload === 'function') this.onload();
                 };
                 return;
             }
@@ -127,8 +107,7 @@ const CONFIG = {
 
         // 3. Stubbing Metodi Nativi Core Player
         const overrideCoreLogging = () => {
-            const playerEl = document.querySelector('ytmusic-player');
-            const corePlayer = playerEl ? /** @type {any} */ (playerEl).getPlayer?.() : null;
+            const corePlayer = getCorePlayer();
             if (!corePlayer) return;
 
             const logMethods = [
@@ -153,15 +132,13 @@ const CONFIG = {
         setTimeout(overrideCoreLogging, 5000);
     };
 
-    /**
-     * Esegue il ping alle API interne per resettare i contatori di attività locale e server-side.
-     */
     const executeEngagementPing = () => {
-        const playerEl = document.querySelector('ytmusic-player');
-        const corePlayer = playerEl ? /** @type {any} */ (playerEl).getPlayer?.() : null;
+        const corePlayer = getCorePlayer();
 
         if (corePlayer) {
             let successCount = 0;
+
+            // Chiamate API YT/YT Music per resettare il timer AFK
             if (typeof corePlayer.updateLastActiveTime === 'function') {
                 corePlayer.updateLastActiveTime();
                 successCount++;
@@ -170,127 +147,76 @@ const CONFIG = {
                 corePlayer.setUserEngagement();
                 successCount++;
             }
-            if (successCount > 0) debug('✅ Ping inviato. Timer inattività (AFK) azzerato.');
+            if (typeof corePlayer.wakeUp === 'function') {
+                corePlayer.wakeUp();
+                successCount++;
+            } // Specifica di alcune versioni desktop
+
+            // Fallback universale: iniezione di eventi fittizi per resettare timer listener globali
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
+            window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+
+            if (successCount > 0) debug('✅ Ping inviato al player. Timer inattività azzerato.');
+        } else {
+            debug('⚠️ Impossibile trovare il Core Player per il ping di engagement.');
         }
-    };
-
-    /**
-     * Valuta l'effettiva visibilità di un nodo nel DOM.
-     * @param {Element | null} el
-     */
-    const isVisible = (el) => {
-        if (!el) return false;
-        const style = window.getComputedStyle(el);
-        return (
-            style.display !== 'none' &&
-            style.visibility !== 'hidden' &&
-            style.opacity !== '0' &&
-            /** @type {HTMLElement} */ (el).offsetWidth > 0
-        );
-    };
-
-    /**
-     * Esegue il dispatcher di fallback reattivo monitorando il DOM per instanziazioni anomale del modal.
-     */
-    const initReactiveFallback = () => {
-        debug('Avvio strato di fallback reattivo (Observer su Body)...');
-
-        API.modalObserver = new MutationObserver((mutations) => {
-            for (const mutation of mutations) {
-                for (const node of mutation.addedNodes) {
-                    if (node.nodeType === 1) {
-                        const el = /** @type {HTMLElement} */ (node);
-                        const modal = el.tagName === 'YTMUSIC-YOU-THERE-RENDERER' ? el : el.querySelector('ytmusic-you-there-renderer');
-
-                        if (modal) {
-                            debug('🚨 Fallback Innescato: Rilevato modal AFK nonostante il ping proattivo.');
-
-                            // Livello Fallback 1: Simulazione nativa Spacebar
-                            const spaceEvent = new KeyboardEvent('keydown', {
-                                key: ' ',
-                                code: 'Space',
-                                keyCode: 32,
-                                bubbles: true,
-                                cancelable: true,
-                            });
-                            document.body.dispatchEvent(spaceEvent);
-                            debug('Tasto Spazio emulato e dislocato sul body.');
-
-                            // Livello Fallback 2: Notifica OS interattiva (Extrema Ratio)
-                            setTimeout(() => {
-                                if (isVisible(modal) && 'Notification' in window) {
-                                    debug('⚠️ Spacebar fallita o ignorata. Lancio notifica OS di emergenza.');
-
-                                    const spawnNotification = () => {
-                                        const n = new Notification('YT Music Bloccato ⏸️', {
-                                            body: 'Il blocco AFK ha eluso i controlli. Clicca per forzare il focus e riprendere.',
-                                            icon: ICON_BASE64,
-                                            requireInteraction: true,
-                                        });
-
-                                        n.onclick = () => {
-                                            window.focus();
-                                            n.close();
-
-                                            // Esecuzione forza bruta sul nodo bottone come clean-up finale
-                                            const yesBtn =
-                                                document.querySelector('yt-button-renderer[dialog-confirm] button') ||
-                                                modal.querySelector('button');
-                                            if (yesBtn) {
-                                                /** @type {HTMLElement} */ (yesBtn).click();
-                                                debug('Focus completato. Click fisico sul DOM eseguito.');
-                                            }
-                                        };
-                                    };
-
-                                    if (Notification.permission === 'granted') {
-                                        spawnNotification();
-                                    } else if (Notification.permission !== 'denied') {
-                                        Notification.requestPermission().then((p) => p === 'granted' && spawnNotification());
-                                    }
-                                } else {
-                                    debug('✅ Modal risolto dalla spacebar. Nessun intervento OS richiesto.');
-                                }
-                            }, CONFIG.fallbackTimeoutMs);
-                        }
-                    }
-                }
-            }
-        });
-
-        API.modalObserver.observe(document.body, { childList: true, subtree: true });
     };
 
     let isRunning = false;
 
-    API.start = () => {
-        if (isRunning) return;
-        isRunning = true;
+    // --- Definizione della Console API Universale ---
+    const API = {
+        config: CONFIG,
+        interval: undefined,
 
-        debug(`Inizializzazione v${VERSION} [Hybrid Core Architecture].`);
+        // Controllo Demone
+        start: () => {
+            if (isRunning) return;
+            isRunning = true;
+            debug(`Inizializzazione v${VERSION} (Supporto YT Classico + YT Music).`);
+            initTelemetryBlocker();
+            setTimeout(executeEngagementPing, 10000);
+            API.interval = window.setInterval(executeEngagementPing, CONFIG.pingIntervalMs);
+        },
+        stop: () => {
+            isRunning = false;
+            if (API.interval !== undefined) clearInterval(API.interval);
+            debug('Demone arrestato. Protezione AFK disattivata.');
+        },
+        forcePing: executeEngagementPing,
 
-        // Setup Componenti
-        initTelemetryBlocker();
-        initReactiveFallback();
-
-        // Innesco Routine
-        setTimeout(executeEngagementPing, 10000);
-        API.interval = window.setInterval(executeEngagementPing, CONFIG.pingIntervalMs);
+        // Controlli Media Avanzati
+        play: () => getCorePlayer()?.playVideo?.(),
+        pause: () => getCorePlayer()?.pauseVideo?.(),
+        next: () => getCorePlayer()?.nextVideo?.(),
+        prev: () => getCorePlayer()?.previousVideo?.(),
+        seek: (seconds) => getCorePlayer()?.seekTo?.(seconds),
+        speed: (rate) => {
+            const v = document.querySelector('video');
+            if (v) {
+                v.playbackRate = rate;
+                debug(`Velocità impostata a ${rate}x`);
+            }
+        },
+        info: () => {
+            const data = getCorePlayer()?.getVideoData?.();
+            if (data) {
+                console.log(`[YT Info] Traccia: ${data.title} | Autore: ${data.author} | ID: ${data.video_id}`);
+                return data;
+            }
+        },
+        skipAd: () => {
+            const v = document.querySelector('video');
+            // Se c'è un annuncio, sposta il tempo alla fine per forzarne la chiusura
+            if (v && document.querySelector('.ytp-ad-module, .ytp-ad-player-overlay')) {
+                v.currentTime = v.duration;
+                debug('Ad bypassato brutalmente.');
+            }
+        },
     };
 
-    API.stop = () => {
-        isRunning = false;
-        if (API.interval !== undefined) clearInterval(API.interval);
-        if (API.modalObserver) API.modalObserver.disconnect();
-        debug('Demone arrestato. Protezione disattivata.');
-    };
-
-    API.forcePing = executeEngagementPing;
-
-    // Binding Global
     targetWindow.ytbyp = API;
 
-    // Auto-avvio sicuro
     if (document.readyState === 'complete' || document.readyState === 'interactive') {
         API.start();
     } else {
